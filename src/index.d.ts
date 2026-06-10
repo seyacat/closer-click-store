@@ -19,6 +19,12 @@ export interface ThreadStats {
   bytes: number
 }
 
+/** Una entrada del contador de aperturas por app. */
+export interface AppOpen {
+  count: number
+  ts: number
+}
+
 export interface StoreStats {
   totalBytes: number
   threadCount: number
@@ -52,6 +58,12 @@ export class Store {
   removeMessage (threadKey: string, id: string): Promise<{ removed: number }>
   clearAll (): Promise<{ ok: true }>
   getStats (): Promise<StoreStats>
+  /** Registra una apertura de `appId` (típicamente el hostname de la app). */
+  recordOpen (appId: string): Promise<AppOpen>
+  /** Devuelve { [appId]: { count, ts } } con todas las aperturas registradas. */
+  getOpens (): Promise<Record<string, AppOpen>>
+  /** Borra el contador de aperturas. */
+  clearOpens (): Promise<{ ok: true }>
   exportThreads (): Promise<{ threads: Record<string, ThreadEntry[]> }>
   importThreads (
     threads: Record<string, ThreadEntry[]>,

@@ -49,6 +49,10 @@ const KEY = 'cc.store.threads.v1'          // clave del localStorage VIEJO (migr
 const IDB_NAME = 'cc-store'
 const IDB_STORE = 'kv'
 const IDB_KEY = 'threads.v1'
+// Contador de aperturas por app ("recientes" del hub closer.click). Namespace
+// APARTE de los hilos de mensajes: así no contamina getThreadSummaries/sync.
+const OPENS_IDB_KEY = 'opens.v1'
+const OPENS_LS_KEY = 'cc.store.opens.v1'
 const MAX_PER_THREAD_DEFAULT = 1000
 let maxPerThread = MAX_PER_THREAD_DEFAULT
 let sync = null
@@ -66,6 +70,7 @@ let sync = null
 
 let idb = null
 let state = {}            // copia de trabajo en memoria
+let opens = {}            // { [appId]: { count, ts } } — contador de aperturas
 let usingFallback = false // true si IndexedDB no está disponible (→ localStorage)
 let initPromise = null
 
@@ -131,8 +136,22 @@ async function init () {
     idb = null
     try { const raw = localStorage.getItem(KEY); state = raw ? JSON.parse(raw) : {} } catch { state = {} }
   }
+  // Carga el contador de aperturas (namespace aparte de los hilos).
+  try {
+    const stored = idb ? await idbGet(idb, OPENS_IDB_KEY) : JSON.parse(localStorage.getItem(OPENS_LS_KEY) || 'null')
+    opens = (stored && typeof stored === 'object') ? stored : {}
+  } catch (_) { opens = {} }
 }
 initPromise = init()
+
+// Persiste el contador de aperturas. Es un mapa pequeño (acotado por el número
+// de apps), así que no necesita la red de evicción de los hilos.
+async function writeOpens () {
+  try {
+    if (!usingFallback && idb) { await idbSet(idb, OPENS_IDB_KEY, opens); return true }
+    localStorage.setItem(OPENS_LS_KEY, JSON.stringify(opens)); return true
+  } catch (e) { console.warn('[store] persist opens failed:', e); return false }
+}
 
 function loadAll () { return state }
 
@@ -239,7 +258,30 @@ function trimThread (arr, cap) {
 // ----- handlers -----
 
 const handlers = {
-  async ping () { return { pong: true, version: '0.3.0' } },
+  async ping () { return { pong: true, version: '0.4.0' } },
+
+  // ----- contador de aperturas por app (tab "Recientes" del hub) -----
+  // Cross-app: cada app del ecosistema (vía <closer-click-support>) registra su
+  // propia apertura aquí; el hub closer.click lee el agregado. 100% local al
+  // navegador, sin servidor ni terceros.
+  async recordOpen ({ appId }) {
+    if (!appId || typeof appId !== 'string') throw new Error('appId required')
+    const prev = opens[appId]
+    opens[appId] = { count: (prev?.count || 0) + 1, ts: Date.now() }
+    await writeOpens()
+    return opens[appId]
+  },
+
+  /** Devuelve { [appId]: { count, ts } } para construir la lista de recientes. */
+  async getOpens () {
+    return { ...opens }
+  },
+
+  async clearOpens () {
+    opens = {}
+    await writeOpens()
+    return { ok: true }
+  },
 
   // ----- export / import (used by sync, also exposed to apps) -----
 

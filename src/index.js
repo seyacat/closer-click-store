@@ -111,6 +111,14 @@ export class Store {
 
   getStats () { return this._call('getStats') }
 
+  // ----- contador de aperturas por app ("recientes" del hub) -----
+  /** Registra una apertura de `appId` (típicamente el hostname de la app). */
+  recordOpen (appId) { return this._call('recordOpen', { appId }) }
+  /** Devuelve { [appId]: { count, ts } } con todas las aperturas registradas. */
+  getOpens () { return this._call('getOpens') }
+  /** Borra el contador de aperturas. */
+  clearOpens () { return this._call('clearOpens') }
+
   // ----- export / import -----
   exportThreads () { return this._call('exportThreads') }
   importThreads (threads, mode = 'merge') { return this._call('importThreads', { threads, mode }) }
